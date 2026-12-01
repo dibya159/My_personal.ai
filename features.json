@@ -3,7 +3,7 @@
     {
       "id": "voice-assistant",
       "title": "Voice Assistant",
-      "module": "./features/voice-assistant/feature.js?v=2",
+      "module": "./features/voice-assistant/feature.js?v=5",
       "requiresLogin": false
     }
   ]
