@@ -2,9 +2,12 @@
   "features": [
     {
       "id": "voice",
-      "title": "Voice Assistant",
-      "module": "./features/voice/feature.js?v=4",
-      "enabled": true
+      "name": "Smart Voice Assistant",
+      "enabled": true,
+      "script": "./features/voice/feature.js?v=6",
+      "config": {
+        "model": "gemini-3.5-flash-lite"
+      }
     }
   ]
 }
