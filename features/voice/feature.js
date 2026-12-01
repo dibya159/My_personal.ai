@@ -1,249 +1,481 @@
-export default async function initVoice({ root, bridge, getUser, on, config } = {}) {
-  if (!root) return;
+/**
+ * Voice Assistant Module (Mobile-Optimized Clean UI)
+ * Dynamic Plug-in for bridge.js
+ */
 
-  const PREFIX = "va_mod_";
-  const getVal = (k) => {
-    try { return localStorage.getItem(PREFIX + k) || ""; }
-    catch { return ""; }
-  };
-  const setVal = (k, v) => {
-    try { localStorage.setItem(PREFIX + k, v); }
-    catch {}
-  };
+export default function initVoiceFeature(container, config = {}) {
+  const STORAGE_KEY = 'va_mod_api_key_v4';
+  const defaultModel = config.model || 'gemini-3.8-flash';
+  
+  let currentLang = 'hi-IN';
+  let isListening = false;
+  let isSpeaking = false;
+  let chatHistory = [];
 
-  let lang = getVal("lang") || "hi-IN";
-  let history = [];
-  let recognition = null;
-  let listening = false;
-  let closed = false;
+  // 1. Mobile-First Modern Styles Injection
+  const styleId = 'va-modern-styles';
+  if (!document.getElementById(styleId)) {
+    const style = document.createElement('style');
+    style.id = styleId;
+    style.textContent = `
+      :root {
+        --va-bg: #0f172a;
+        --va-card: rgba(30, 41, 59, 0.7);
+        --va-border: rgba(255, 255, 255, 0.08);
+        --va-accent: #38bdf8;
+        --va-accent-glow: rgba(56, 189, 248, 0.35);
+        --va-text: #f8fafc;
+        --va-muted: #94a3b8;
+        --va-user-bubble: #2563eb;
+        --va-bot-bubble: rgba(51, 65, 85, 0.85);
+      }
 
-  root.innerHTML = `
-    <div style="display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:16px;background:#121622;color:#f4f6fb;border:1px solid rgba(255,255,255,.12)">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <span data-va-status style="font-size:12px;opacity:.85">Ready</span>
-        <div style="display:flex;gap:6px">
-          <button type="button" data-va-lang="hi-IN" style="padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;font-size:12px">hi-IN</button>
-          <button type="button" data-va-lang="en-IN" style="padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;font-size:12px">en-IN</button>
-          <button type="button" data-va-setup style="padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;font-size:12px">API Key</button>
+      * { box-sizing: border-box; }
+
+      .va-wrapper {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        max-width: 480px;
+        margin: 0 auto;
+        background: var(--va-bg);
+        color: var(--va-text);
+        font-family: system-ui, -apple-system, sans-serif;
+        position: relative;
+        overflow: hidden;
+      }
+
+      /* Top Header */
+      .va-header {
+        padding: 12px 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: var(--va-card);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--va-border);
+        z-index: 10;
+      }
+
+      .va-header-info {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .va-status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #10b981;
+        box-shadow: 0 0 8px #10b981;
+        transition: all 0.3s ease;
+      }
+
+      .va-title {
+        font-size: 0.95rem;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+      }
+
+      .va-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .va-chip-btn {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--va-border);
+        color: var(--va-text);
+        padding: 6px 10px;
+        border-radius: 20px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        cursor: pointer;
+        outline: none;
+      }
+
+      .va-chip-btn:active {
+        background: rgba(255, 255, 255, 0.15);
+      }
+
+      /* Chat Messages Scroll Feed */
+      .va-chat-feed {
+        flex: 1;
+        overflow-y: auto;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        scroll-behavior: smooth;
+      }
+
+      .va-msg {
+        max-width: 82%;
+        padding: 10px 14px;
+        border-radius: 16px;
+        font-size: 0.9rem;
+        line-height: 1.45;
+        word-break: break-word;
+        animation: fadeIn 0.2s ease-out;
+      }
+
+      @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      .va-msg.user {
+        align-self: flex-end;
+        background: var(--va-user-bubble);
+        color: #fff;
+        border-bottom-right-radius: 4px;
+      }
+
+      .va-msg.bot {
+        align-self: flex-start;
+        background: var(--va-bot-bubble);
+        border: 1px solid var(--va-border);
+        border-bottom-left-radius: 4px;
+      }
+
+      /* Status Badge */
+      .va-status-pill {
+        align-self: center;
+        font-size: 0.75rem;
+        padding: 4px 12px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--va-muted);
+        border: 1px solid var(--va-border);
+        transition: all 0.25s ease;
+      }
+
+      /* Bottom Input Area */
+      .va-bottom-bar {
+        padding: 12px 14px;
+        background: var(--va-card);
+        backdrop-filter: blur(16px);
+        border-top: 1px solid var(--va-border);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        z-index: 10;
+      }
+
+      .va-input-box {
+        flex: 1;
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid var(--va-border);
+        border-radius: 24px;
+        padding: 10px 16px;
+        color: #fff;
+        font-size: 0.95rem;
+        outline: none;
+        transition: border-color 0.2s ease;
+      }
+
+      .va-input-box:focus {
+        border-color: var(--va-accent);
+      }
+
+      .va-icon-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        border: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        cursor: pointer;
+        transition: transform 0.15s ease, background 0.2s ease;
+        flex-shrink: 0;
+      }
+
+      .va-icon-btn:active {
+        transform: scale(0.92);
+      }
+
+      .va-mic-btn {
+        background: #1e293b;
+        color: #fff;
+        border: 1px solid var(--va-border);
+      }
+
+      .va-mic-btn.active {
+        background: #ef4444;
+        box-shadow: 0 0 16px rgba(239, 68, 68, 0.5);
+        animation: pulse 1.2s infinite;
+      }
+
+      @keyframes pulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.08); }
+      }
+
+      .va-send-btn {
+        background: var(--va-accent);
+        color: #0f172a;
+      }
+
+      /* Modal for Key */
+      .va-modal {
+        position: absolute;
+        inset: 0;
+        background: rgba(0,0,0,0.7);
+        backdrop-filter: blur(4px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        z-index: 99;
+      }
+
+      .va-modal-card {
+        width: 100%;
+        max-width: 360px;
+        background: #1e293b;
+        border: 1px solid var(--va-border);
+        border-radius: 20px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  // 2. DOM Structure
+  container.innerHTML = `
+    <div class="va-wrapper">
+      <div class="va-header">
+        <div class="va-header-info">
+          <div class="va-status-dot" id="vaStatusDot"></div>
+          <span class="va-title">Voice Core</span>
+        </div>
+        <div class="va-actions">
+          <button class="va-chip-btn" id="vaLangToggle">${currentLang === 'hi-IN' ? 'HI' : 'EN'}</button>
+          <button class="va-chip-btn" id="vaKeyBtn">🔑 Key</button>
         </div>
       </div>
 
-      <div data-va-feed style="min-height:140px;max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;font-size:14px"></div>
+      <div class="va-chat-feed" id="vaChatFeed">
+        <div class="va-status-pill" id="vaStatusPill">Ready</div>
+        <div class="va-msg bot">Hello! Kaise madad kar sakta hoon?</div>
+      </div>
 
-      <div style="display:flex;gap:8px;align-items:center">
-        <input type="text" data-va-input placeholder="Bolo ya type karo..." style="flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.28);color:inherit">
-        <button type="button" data-va-send style="padding:10px 14px;border-radius:10px;border:0;background:#4da3ff;color:#061220;font-weight:700">Send</button>
-        <button type="button" data-va-mic style="width:40px;height:40px;border-radius:50%;border:0;background:#8a63ff;color:#fff;font-size:17px">🎤</button>
+      <div class="va-bottom-bar">
+        <button class="va-icon-btn va-mic-btn" id="vaMicBtn" title="Speak">🎙️</button>
+        <input type="text" class="va-input-box" id="vaInput" placeholder="Type or tap mic..." autocomplete="off" />
+        <button class="va-icon-btn va-send-btn" id="vaSendBtn" title="Send">➤</button>
+      </div>
+
+      <div class="va-modal" id="vaKeyModal" style="display: none;">
+        <div class="va-modal-card">
+          <h3 style="margin: 0; font-size: 1rem;">Set Gemini API Key</h3>
+          <p style="margin: 0; font-size: 0.8rem; color: var(--va-muted);">Google AI Studio se li gayi AIza... wali key paste karein.</p>
+          <input type="password" id="vaKeyInput" class="va-input-box" placeholder="AIzaSy..." style="border-radius: 12px; width: 100%;" />
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="va-chip-btn" id="vaCloseModal">Cancel</button>
+            <button class="va-chip-btn" id="vaSaveKey" style="background: var(--va-accent); color: #000;">Save</button>
+          </div>
+        </div>
       </div>
     </div>
   `;
 
-  const statusEl = root.querySelector("[data-va-status]");
-  const feedEl = root.querySelector("[data-va-feed]");
-  const inputEl = root.querySelector("[data-va-input]");
-  const sendBtn = root.querySelector("[data-va-send]");
-  const micBtn = root.querySelector("[data-va-mic]");
-  const setupBtn = root.querySelector("[data-va-setup]");
-  const langBtns = [...root.querySelectorAll("[data-va-lang]")];
+  // 3. UI References
+  const feed = container.querySelector('#vaChatFeed');
+  const input = container.querySelector('#vaInput');
+  const sendBtn = container.querySelector('#vaSendBtn');
+  const micBtn = container.querySelector('#vaMicBtn');
+  const langBtn = container.querySelector('#vaLangToggle');
+  const keyBtn = container.querySelector('#vaKeyBtn');
+  const statusPill = container.querySelector('#vaStatusPill');
+  const statusDot = container.querySelector('#vaStatusDot');
+  const keyModal = container.querySelector('#vaKeyModal');
+  const keyInput = container.querySelector('#vaKeyInput');
+  const saveKeyBtn = container.querySelector('#vaSaveKey');
+  const closeModalBtn = container.querySelector('#vaCloseModal');
 
-  function setStatus(t) {
-    if (statusEl) statusEl.textContent = t;
-  }
+  // Load existing key
+  let apiKey = localStorage.getItem(STORAGE_KEY) || config.apiKey || '';
 
-  function addLine(sender, text) {
-    if (!feedEl) return;
-    const div = document.createElement("div");
-    div.style.cssText = "padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.06)";
-    const b = document.createElement("strong");
-    b.textContent = sender + ": ";
-    const s = document.createElement("span");
-    s.textContent = text;
-    div.append(b, s);
-    feedEl.appendChild(div);
-    feedEl.scrollTop = feedEl.scrollHeight;
-  }
-
-  function speak(text) {
-    if (!("speechSynthesis" in window) || closed) return;
-    try { speechSynthesis.cancel(); } catch {}
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = lang;
-    u.onstart = () => setStatus("Speaking...");
-    u.onend = u.onerror = () => setStatus("Ready");
-    speechSynthesis.speak(u);
-  }
-
-  async function tryRequest(url, headers, payload) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload)
-    });
-    const rawText = await res.text();
-    let data = null;
-    try { data = rawText ? JSON.parse(rawText) : null; } catch {}
-
-    if (!res.ok) {
-      const apiMsg = data?.error?.message || rawText.slice(0, 140) || `HTTP ${res.status}`;
-      return { ok: false, status: res.status, message: apiMsg };
-    }
-
-    const reply = data?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
-    if (!reply) {
-      return { ok: false, status: res.status, message: "Empty response" };
-    }
-    return { ok: true, reply };
-  }
-
-  async function askGemini(promptText) {
-    const apiKey = (getVal("api_key") || config?.apiKey || "").trim();
-    const model = (config?.model || getVal("model") || "gemini-3.8-flash").trim();
-    if (!apiKey) throw new Error("API Key button se key set karo.");
-
-    const u = typeof getUser === "function" ? getUser() : null;
-    const sys = `${u?.username ? `User: ${u.username}. ` : ""}Tum ek helpful voice assistant ho. Short aur clear jawab do.`;
-
-    const payload = {
-      systemInstruction: { parts: [{ text: sys }] },
-      contents: [...history.slice(-6), { role: "user", parts: [{ text: promptText }] }],
-      generationConfig: { temperature: 0.7, maxOutputTokens: 250 }
-    };
-
-    const baseV1Beta = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const baseV1 = `https://generativelanguage.googleapis.com/v1/models/${encodeURIComponent(model)}:generateContent`;
-
-    const attempts = [
-      {
-        url: baseV1Beta,
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }
-      },
-      {
-        url: `${baseV1Beta}?key=${encodeURIComponent(apiKey)}`,
-        headers: { "Content-Type": "application/json" }
-      },
-      {
-        url: baseV1Beta,
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` }
-      },
-      {
-        url: baseV1,
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }
-      }
-    ];
-
-    let lastFail = null;
-    for (const att of attempts) {
-      const result = await tryRequest(att.url, att.headers, payload);
-      if (result.ok) {
-        history.push({ role: "user", parts: [{ text: promptText }] }, { role: "model", parts: [{ text: result.reply }] });
-        history = history.slice(-12);
-        return result.reply;
-      }
-      lastFail = result;
-      if (result.status !== 401 && result.status !== 403 && result.status !== 404) {
-        break;
-      }
-    }
-
-    throw new Error(`API error (${lastFail?.status || "?"}): ${lastFail?.message || "Unauthorized"}`);
-  }
-
-  async function handleText(raw) {
-    const text = (raw || "").trim();
-    if (!text) return;
-    addLine("You", text);
-    setStatus("Thinking...");
-    try {
-      const reply = await askGemini(text);
-      addLine("Assistant", reply);
-      speak(reply);
-    } catch (err) {
-      addLine("Error", err?.message || "Failed");
-      setStatus("Ready");
-    }
-  }
-
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  function toggleMic() {
-    if (!SpeechRec) {
-      addLine("Error", "SpeechRecognition support nahi hai.");
-      return;
-    }
-    if (listening && recognition) {
-      recognition.stop();
-      return;
-    }
-    try { speechSynthesis.cancel(); } catch {}
-    recognition = new SpeechRec();
-    recognition.lang = lang;
-    recognition.interimResults = false;
-    recognition.continuous = false;
-
-    recognition.onstart = () => {
-      listening = true;
-      setStatus("Listening...");
-    };
-    recognition.onresult = (e) => {
-      const spoken = e.results?.[0]?.[0]?.transcript || "";
-      if (spoken) handleText(spoken);
-    };
-    recognition.onerror = (e) => {
-      addLine("Mic Error", e.error || "Failed");
-      setStatus("Ready");
-    };
-    recognition.onend = () => {
-      listening = false;
-      if (statusEl?.textContent === "Listening...") setStatus("Ready");
-    };
-    recognition.start();
-  }
-
-  function paintLang() {
-    langBtns.forEach(btn => {
-      btn.style.borderColor = btn.dataset.vaLang === lang ? "#4da3ff" : "rgba(255,255,255,.2)";
-    });
-  }
-
-  langBtns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      lang = btn.dataset.vaLang;
-      setVal("lang", lang);
-      paintLang();
-    });
-  });
-
-  setupBtn?.addEventListener("click", () => {
-    const nextKey = window.prompt("API Key:", getVal("api_key") || config?.apiKey || "");
-    if (nextKey !== null) setVal("api_key", nextKey.trim());
-  });
-
-  sendBtn?.addEventListener("click", () => {
-    const val = inputEl.value;
-    inputEl.value = "";
-    handleText(val);
-  });
-
-  inputEl?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      sendBtn.click();
-    }
-  });
-
-  micBtn?.addEventListener("click", toggleMic);
-  paintLang();
-
-  const offLogin = typeof on === "function" ? on("login", (u) => {
-    if (u?.username) setStatus(`Ready (${u.username})`);
-  }) : () => {};
-
-  const cleanup = () => {
-    closed = true;
-    try { recognition?.stop(); } catch {}
-    try { speechSynthesis?.cancel(); } catch {}
-    if (typeof offLogin === "function") offLogin();
+  // Helpers
+  const updateStatus = (text, dotColor = '#10b981') => {
+    statusPill.textContent = text;
+    statusDot.style.background = dotColor;
+    statusDot.style.boxShadow = `0 0 8px ${dotColor}`;
   };
 
-  if (bridge?.register) bridge.register("voice", cleanup);
-  return cleanup;
+  const addMessage = (role, text) => {
+    const bubble = document.createElement('div');
+    bubble.className = `va-msg ${role}`;
+    bubble.textContent = text;
+    feed.appendChild(bubble);
+    feed.scrollTop = feed.scrollHeight;
+  };
+
+  // 4. Gemini API Logic
+  async function askGemini(userText) {
+    if (!apiKey) {
+      addMessage('bot', 'API Key set nahi hai! Upar 🔑 button daba kar apni AIza... key paste karo.');
+      keyModal.style.display = 'flex';
+      return;
+    }
+
+    updateStatus('Thinking...', '#38bdf8');
+    chatHistory.push({ role: 'user', parts: [{ text: userText }] });
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${defaultModel}:generateContent?key=${apiKey}`;
+
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: chatHistory,
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 500
+          }
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error?.message || `HTTP ${response.status}`);
+      }
+
+      const botText = data.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
+      chatHistory.push({ role: 'model', parts: [{ text: botText }] });
+      addMessage('bot', botText);
+      speakText(botText);
+    } catch (err) {
+      console.error(err);
+      addMessage('bot', `Error: ${err.message}`);
+      updateStatus('Error', '#ef4444');
+    } finally {
+      if (!isSpeaking) updateStatus('Ready', '#10b981');
+    }
+  }
+
+  // 5. Speech Synthesis & Recognition
+  function speakText(text) {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+
+    // Clean emojis/special characters for clear speech
+    const clean = text.replace(/[*_#`~]/g, '');
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = currentLang;
+
+    utterance.onstart = () => {
+      isSpeaking = true;
+      updateStatus('Speaking...', '#a855f7');
+    };
+    utterance.onend = () => {
+      isSpeaking = false;
+      updateStatus('Ready', '#10b981');
+    };
+    utterance.onerror = () => {
+      isSpeaking = false;
+      updateStatus('Ready', '#10b981');
+    };
+
+    window.speechSynthesis.speak(utterance);
+  }
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+
+  if (SpeechRecognition) {
+    recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.lang = currentLang;
+
+    recognition.onstart = () => {
+      isListening = true;
+      micBtn.classList.add('active');
+      updateStatus('Listening...', '#ef4444');
+    };
+
+    recognition.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      if (transcript.trim()) {
+        addMessage('user', transcript);
+        askGemini(transcript);
+      }
+    };
+
+    recognition.onerror = () => {
+      isListening = false;
+      micBtn.classList.remove('active');
+      updateStatus('Ready', '#10b981');
+    };
+
+    recognition.onend = () => {
+      isListening = false;
+      micBtn.classList.remove('active');
+      if (!isSpeaking) updateStatus('Ready', '#10b981');
+    };
+  }
+
+  // 6. Event Handlers
+  sendBtn.addEventListener('click', () => {
+    const txt = input.value.trim();
+    if (!txt) return;
+    input.value = '';
+    addMessage('user', txt);
+    askGemini(txt);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendBtn.click();
+  });
+
+  micBtn.addEventListener('click', () => {
+    if (!recognition) {
+      alert('Is browser mein voice recognition supported nahi hai. Chrome ya mobile browser use karein.');
+      return;
+    }
+    if (isListening) {
+      recognition.stop();
+    } else {
+      if (isSpeaking) window.speechSynthesis.cancel();
+      recognition.lang = currentLang;
+      recognition.start();
+    }
+  });
+
+  langBtn.addEventListener('click', () => {
+    currentLang = currentLang === 'hi-IN' ? 'en-IN' : 'hi-IN';
+    langBtn.textContent = currentLang === 'hi-IN' ? 'HI' : 'EN';
+    if (recognition) recognition.lang = currentLang;
+  });
+
+  keyBtn.addEventListener('click', () => {
+    keyInput.value = apiKey;
+    keyModal.style.display = 'flex';
+  });
+
+  closeModalBtn.addEventListener('click', () => {
+    keyModal.style.display = 'none';
+  });
+
+  saveKeyBtn.addEventListener('click', () => {
+    const val = keyInput.value.trim();
+    if (val) {
+      apiKey = val;
+      localStorage.setItem(STORAGE_KEY, val);
+      keyModal.style.display = 'none';
+      updateStatus('Key Saved', '#10b981');
+      setTimeout(() => updateStatus('Ready', '#10b981'), 1500);
+    }
+  });
 }
