@@ -1,0 +1,10 @@
+{
+  "features": [
+    {
+      "id": "voice",
+      "title": "Voice Assistant",
+      "module": "./features/voice/feature.js?v=1",
+      "enabled": true
+    }
+  ]
+}
