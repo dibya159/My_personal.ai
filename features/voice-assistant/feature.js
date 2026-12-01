@@ -1,6 +1,4 @@
 export default async function initVoiceAssistant({ root, bridge, getUser, on }) {
-  'use strict';
-
   if (!root) return;
 
   const PREFIX = 'va_bridge_';
