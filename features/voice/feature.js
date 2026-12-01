@@ -4,9 +4,25 @@
  */
 
 export default function initVoiceFeature(container, config = {}) {
-  const STORAGE_KEY = 'va_mod_api_key_v4';
-  const defaultModel = config.model || 'gemini-3.8-flash';
-  
+  // Safe container resolver (handles DOM element, CSS selector string, ID string, or fallback)
+  if (typeof container === 'string') {
+    const trimmed = container.trim();
+    container =
+      document.querySelector(trimmed) ||
+      document.getElementById(trimmed.replace(/^#/, '')) ||
+      null;
+  }
+
+  if (!container || typeof container.querySelector !== 'function') {
+    container =
+      document.getElementById('featureHost') ||
+      document.querySelector('#featureHost') ||
+      document.body;
+  }
+
+  const STORAGE_KEY = 'va_mod_api_key_v6';
+  const defaultModel = config.model || 'gemini-3.5-flash-lite';
+
   let currentLang = 'hi-IN';
   let isListening = false;
   let isSpeaking = false;
@@ -20,14 +36,13 @@ export default function initVoiceFeature(container, config = {}) {
     style.textContent = `
       :root {
         --va-bg: #0f172a;
-        --va-card: rgba(30, 41, 59, 0.7);
-        --va-border: rgba(255, 255, 255, 0.08);
+        --va-card: rgba(30, 41, 59, 0.75);
+        --va-border: rgba(255, 255, 255, 0.09);
         --va-accent: #38bdf8;
-        --va-accent-glow: rgba(56, 189, 248, 0.35);
         --va-text: #f8fafc;
         --va-muted: #94a3b8;
         --va-user-bubble: #2563eb;
-        --va-bot-bubble: rgba(51, 65, 85, 0.85);
+        --va-bot-bubble: rgba(51, 65, 85, 0.88);
       }
 
       * { box-sizing: border-box; }
@@ -45,7 +60,6 @@ export default function initVoiceFeature(container, config = {}) {
         overflow: hidden;
       }
 
-      /* Top Header */
       .va-header {
         padding: 12px 16px;
         display: flex;
@@ -100,7 +114,6 @@ export default function initVoiceFeature(container, config = {}) {
         background: rgba(255, 255, 255, 0.15);
       }
 
-      /* Chat Messages Scroll Feed */
       .va-chat-feed {
         flex: 1;
         overflow-y: auto;
@@ -140,7 +153,6 @@ export default function initVoiceFeature(container, config = {}) {
         border-bottom-left-radius: 4px;
       }
 
-      /* Status Badge */
       .va-status-pill {
         align-self: center;
         font-size: 0.75rem;
@@ -152,7 +164,6 @@ export default function initVoiceFeature(container, config = {}) {
         transition: all 0.25s ease;
       }
 
-      /* Bottom Input Area */
       .va-bottom-bar {
         padding: 12px 14px;
         background: var(--va-card);
@@ -166,7 +177,7 @@ export default function initVoiceFeature(container, config = {}) {
 
       .va-input-box {
         flex: 1;
-        background: rgba(15, 23, 42, 0.8);
+        background: rgba(15, 23, 42, 0.85);
         border: 1px solid var(--va-border);
         border-radius: 24px;
         padding: 10px 16px;
@@ -220,11 +231,10 @@ export default function initVoiceFeature(container, config = {}) {
         color: #0f172a;
       }
 
-      /* Modal for Key */
       .va-modal {
         position: absolute;
         inset: 0;
-        background: rgba(0,0,0,0.7);
+        background: rgba(0, 0, 0, 0.72);
         backdrop-filter: blur(4px);
         display: flex;
         align-items: center;
@@ -301,10 +311,8 @@ export default function initVoiceFeature(container, config = {}) {
   const saveKeyBtn = container.querySelector('#vaSaveKey');
   const closeModalBtn = container.querySelector('#vaCloseModal');
 
-  // Load existing key
   let apiKey = localStorage.getItem(STORAGE_KEY) || config.apiKey || '';
 
-  // Helpers
   const updateStatus = (text, dotColor = '#10b981') => {
     statusPill.textContent = text;
     statusDot.style.background = dotColor;
@@ -369,7 +377,6 @@ export default function initVoiceFeature(container, config = {}) {
     if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
 
-    // Clean emojis/special characters for clear speech
     const clean = text.replace(/[*_#`~]/g, '');
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = currentLang;
