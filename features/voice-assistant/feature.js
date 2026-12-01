@@ -1,4 +1,4 @@
-export default async function initVoiceAssistant({ root, bridge, getUser, on }) {
+export default async function initVoiceAssistant({ root, bridge, getUser, on, config } = {}) {
   if (!root) return;
 
   const PREFIX = 'va_bridge_';
@@ -102,10 +102,12 @@ export default async function initVoiceAssistant({ root, bridge, getUser, on }) 
   }
 
   async function askGemini(promptText) {
-    const apiKey = getVal('api_key');
-    const proxy = getVal('proxy_url');
+    const apiKey = (config?.apiKey || getVal('api_key') || '').trim();
+    const model = (config?.model || getVal('model') || 'gemini-2.5-flash').trim();
+    const proxy = (config?.proxyUrl || getVal('proxy_url') || '').trim();
+
     if (!apiKey && !proxy) {
-      throw new Error('Setup button se Gemini API key set karo.');
+      throw new Error('Bridge config ya Setup se Gemini API key set karo.');
     }
 
     const user = typeof getUser === 'function' ? getUser() : null;
@@ -116,7 +118,8 @@ export default async function initVoiceAssistant({ root, bridge, getUser, on }) 
       generationConfig: { temperature: 0.7, maxOutputTokens: 250 }
     };
 
-    const res = await fetch(proxy || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+    const endpoint = proxy || `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: proxy
         ? { 'Content-Type': 'application/json' }
