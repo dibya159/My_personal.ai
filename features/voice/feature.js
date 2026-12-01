@@ -73,38 +73,79 @@ export default async function initVoice({ root, bridge, getUser, on, config } = 
     speechSynthesis.speak(u);
   }
 
+  async function tryRequest(url, headers, payload) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload)
+    });
+    const rawText = await res.text();
+    let data = null;
+    try { data = rawText ? JSON.parse(rawText) : null; } catch {}
+
+    if (!res.ok) {
+      const apiMsg = data?.error?.message || rawText.slice(0, 140) || `HTTP ${res.status}`;
+      return { ok: false, status: res.status, message: apiMsg };
+    }
+
+    const reply = data?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
+    if (!reply) {
+      return { ok: false, status: res.status, message: "Empty response" };
+    }
+    return { ok: true, reply };
+  }
+
   async function askGemini(promptText) {
-    const apiKey = (config?.apiKey || getVal("api_key") || "").trim();
+    const apiKey = (getVal("api_key") || config?.apiKey || "").trim();
     const model = (config?.model || getVal("model") || "gemini-2.5-flash").trim();
     if (!apiKey) throw new Error("API Key button se key set karo.");
 
     const u = typeof getUser === "function" ? getUser() : null;
     const sys = `${u?.username ? `User: ${u.username}. ` : ""}Tum ek helpful voice assistant ho. Short aur clear jawab do.`;
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    const payload = {
+      systemInstruction: { parts: [{ text: sys }] },
+      contents: [...history.slice(-6), { role: "user", parts: [{ text: promptText }] }],
+      generationConfig: { temperature: 0.7, maxOutputTokens: 250 }
+    };
+
+    const baseV1Beta = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const baseV1 = `https://generativelanguage.googleapis.com/v1/models/${encodeURIComponent(model)}:generateContent`;
+
+    const attempts = [
       {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: sys }] },
-          contents: [...history.slice(-6), { role: "user", parts: [{ text: promptText }] }],
-          generationConfig: { temperature: 0.7, maxOutputTokens: 250 }
-        })
+        url: baseV1Beta,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }
+      },
+      {
+        url: `${baseV1Beta}?key=${encodeURIComponent(apiKey)}`,
+        headers: { "Content-Type": "application/json" }
+      },
+      {
+        url: baseV1Beta,
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` }
+      },
+      {
+        url: baseV1,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }
       }
-    );
+    ];
 
-    if (!res.ok) throw new Error(`API error (${res.status})`);
-    const data = await res.json();
-    const reply = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
-    if (!reply) throw new Error("Empty response");
+    let lastFail = null;
+    for (const att of attempts) {
+      const result = await tryRequest(att.url, att.headers, payload);
+      if (result.ok) {
+        history.push({ role: "user", parts: [{ text: promptText }] }, { role: "model", parts: [{ text: result.reply }] });
+        history = history.slice(-12);
+        return result.reply;
+      }
+      lastFail = result;
+      if (result.status !== 401 && result.status !== 403 && result.status !== 404) {
+        break;
+      }
+    }
 
-    history.push({ role: "user", parts: [{ text: promptText }] }, { role: "model", parts: [{ text: reply }] });
-    history = history.slice(-12);
-    return reply;
+    throw new Error(`API error (${lastFail?.status || "?"}): ${lastFail?.message || "Unauthorized"}`);
   }
 
   async function handleText(raw) {
@@ -172,7 +213,7 @@ export default async function initVoice({ root, bridge, getUser, on, config } = 
   });
 
   setupBtn?.addEventListener("click", () => {
-    const nextKey = window.prompt("Gemini API Key:", getVal("api_key"));
+    const nextKey = window.prompt("API Key:", getVal("api_key") || config?.apiKey || "");
     if (nextKey !== null) setVal("api_key", nextKey.trim());
   });
 
