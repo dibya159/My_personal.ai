@@ -1,6 +1,6 @@
 const BRIDGE_CONFIG = {
   apiKey: "AQ.Ab8RN6Luq_-f7FLSivQoHSK_6kB6kPQAa1_OHRFKz0keM_jlrg",
-  model: "gemini-2.5-flash"
+  model: "gemini-3.8-flash"
 };
 
 async function loadJSON(path) {
