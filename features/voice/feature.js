@@ -97,7 +97,7 @@ export default async function initVoice({ root, bridge, getUser, on, config } = 
 
   async function askGemini(promptText) {
     const apiKey = (getVal("api_key") || config?.apiKey || "").trim();
-    const model = (config?.model || getVal("model") || "gemini-2.5-flash").trim();
+    const model = (config?.model || getVal("model") || "gemini-3.8-flash").trim();
     if (!apiKey) throw new Error("API Key button se key set karo.");
 
     const u = typeof getUser === "function" ? getUser() : null;
