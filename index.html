@@ -1,161 +1,59 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mera AI Assistant</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Core Assistant</title>
   <style>
-    body {
-      font-family: Arial, sans-serif;
-      background: #f4f6f9;
-      margin: 0;
-      padding: 20px;
-      display: flex;
-      justify-content: center;
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: #1e293b;
+      --text-main: #f8fafc;
+      --primary: #38bdf8;
+      --user-bubble: #0369a1;
+      --bot-bubble: #334155;
+      --border: #475569;
     }
-    .container {
-      width: 100%;
-      max-width: 700px;
-      background: #ffffff;
-      border-radius: 12px;
-      padding: 20px;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-    }
-    h2 {
-      margin-top: 0;
-    }
-    .key-row {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-    input[type="password"], input[type="text"] {
-      flex: 1;
-      padding: 10px;
-      border: 1px solid #ccc;
-      border-radius: 8px;
-      font-size: 14px;
-    }
-    button {
-      padding: 10px 16px;
-      border: none;
-      border-radius: 8px;
-      background: #1a73e8;
-      color: #fff;
-      font-size: 14px;
-      cursor: pointer;
-    }
-    button:hover {
-      background: #1558b0;
-    }
-    #chat {
-      height: 360px;
-      overflow-y: auto;
-      border: 1px solid #e0e0e0;
-      border-radius: 8px;
-      padding: 12px;
-      margin-bottom: 14px;
-      background: #fafafa;
-    }
-    .msg {
-      margin-bottom: 12px;
-      line-height: 1.45;
-      white-space: pre-wrap;
-    }
-    .user {
-      font-weight: bold;
-      color: #1a73e8;
-    }
-    .bot {
-      color: #202124;
-    }
-    .input-row {
-      display: flex;
-      gap: 8px;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background-color: var(--bg-color); color: var(--text-main); display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 12px; }
+    .assistant-container { width: 100%; max-width: 600px; height: 90vh; background: var(--card-bg); border-radius: 16px; display: flex; flex-direction: column; border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow: hidden; }
+    .header { padding: 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .header h2 { font-size: 1.15rem; color: var(--primary); }
+    #chat-box { flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .msg { padding: 10px 14px; border-radius: 12px; max-width: 85%; font-size: 0.95rem; line-height: 1.4; word-break: break-word; white-space: pre-wrap; }
+    .user-msg { background: var(--user-bubble); align-self: flex-end; border-bottom-right-radius: 2px; }
+    .bot-msg { background: var(--bot-bubble); align-self: flex-start; border-bottom-left-radius: 2px; }
+    .error-msg { background: #7f1d1d; color: #fecaca; align-self: center; }
+    .footer { padding: 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+    #user-input { flex: 1; background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 12px; color: #fff; outline: none; }
+    #user-input:focus { border-color: var(--primary); }
+    #send-btn { background: var(--primary); color: #0f172a; border: none; border-radius: 8px; padding: 0 18px; font-weight: 600; cursor: pointer; }
+    #send-btn:active { transform: scale(0.98); }
+    #plugin-root { width: 100%; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h2>AI Assistant</h2>
 
-    <div class="key-row">
-      <input
-        type="password"
-        id="apiKey"
-        placeholder="Apni API Key yahan dalein..."
-      />
+  <div class="assistant-container" id="assistant-shell">
+    <div class="header">
+      <h2>AI Assistant Core</h2>
+      <span id="bridge-status" style="font-size: 0.75rem; color: #94a3b8;">Bridge: Active</span>
     </div>
 
-    <div id="chat">
-      <div class="msg bot"><strong>Assistant:</strong> Namaste! Apna sawal puchiye.</div>
+    <div id="chat-box">
+      <div class="msg bot-msg"><strong>Assistant:</strong> System ready. Poochhiye kya jaanna chahte hain!</div>
     </div>
 
-    <div class="input-row">
-      <input
-        type="text"
-        id="prompt"
-        placeholder="Yahan apna sawal likhein..."
-        onkeydown="if(event.key==='Enter') sendMessage()"
-      />
-      <button onclick="sendMessage()">Bhejein</button>
+    <!-- Future plugins can inject UI controls here -->
+    <div id="plugin-root"></div>
+
+    <div class="footer">
+      <input type="text" id="user-input" placeholder="Type a message..." onkeydown="if(event.key==='Enter') sendQuery()" autocomplete="off" />
+      <button id="send-btn" onclick="sendQuery()">Send</button>
     </div>
   </div>
 
-  <script>
-    function appendMessage(sender, text, cls) {
-      const chat = document.getElementById("chat");
-      const div = document.createElement("div");
-      div.className = "msg";
-      div.innerHTML = `<span class="${cls}">${sender}:</span> ${text}`;
-      chat.appendChild(div);
-      chat.scrollTop = chat.scrollHeight;
-    }
-
-    async function sendMessage() {
-      const apiKey = document.getElementById("apiKey").value.trim();
-      const promptInput = document.getElementById("prompt");
-      const prompt = promptInput.value.trim();
-
-      if (!apiKey) {
-        alert("Pehle API Key dalein.");
-        return;
-      }
-      if (!prompt) return;
-
-      appendMessage("Aap", prompt, "user");
-      promptInput.value = "";
-      appendMessage("Assistant", "Soch raha hoon...", "bot");
-      const loadingMsg = document.getElementById("chat").lastChild;
-
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }]
-            })
-          }
-        );
-
-        const data = await res.json();
-        loadingMsg.remove();
-
-        if (!res.ok) {
-          appendMessage("Error", data.error?.message || "Request fail ho gayi.", "bot");
-          return;
-        }
-
-        const reply =
-          data.candidates?.[0]?.content?.parts?.[0]?.text || "Koi jawab nahi mila.";
-        appendMessage("Assistant", reply, "bot");
-      } catch (err) {
-        loadingMsg.remove();
-        appendMessage("Error", err.message, "bot");
-      }
-    }
-  </script>
+  <!-- Dynamic Loader Script -->
+  <script src="bridge.js"></script>
 </body>
 </html>
