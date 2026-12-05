@@ -1,13 +1,16 @@
-// Bridge System Configuration
 const CONFIG = {
   apiKey: "AQ.Ab8RN6LjMhPY78d5bo9ppMWslmr5n-OFw4X0UYlVd1q4Vk1UPA",
   model: "gemini-3.5-flash-lite",
-  manifestUrl: "features.json"
+  manifestUrl: "features.json",
+  customEndpoint: "" // Future mein koi custom API URL yahan ya plugin se set kar sakte hain
 };
 
-// Global Bridge Registry
 window.DostoBridge = {
   plugins: {},
+  hooks: {
+    beforeSend: null,
+    onReply: null
+  },
   registerPlugin: function(name, initCallback) {
     this.plugins[name] = initCallback;
     initCallback(this);
@@ -16,17 +19,46 @@ window.DostoBridge = {
     const customStyle = document.createElement("style");
     customStyle.textContent = styles;
     document.head.appendChild(customStyle);
+  },
+  setEndpoint: function(url) {
+    CONFIG.customEndpoint = url;
   }
 };
 
-// 1. Initialize and Load Manifest Features Dynamically
+// Local smart assistant fallback jab AIza key available na ho
+function localAssistantEngine(prompt) {
+  const clean = prompt.trim();
+  const lower = clean.toLowerCase();
+
+  if (lower.includes("namaste") || lower.includes("hi") || lower.includes("hello")) {
+    return "Namaste boss! Main abhi local mode mein active hoon. Koi bhi sawal puchiye ya naya feature/plugin jodiye.";
+  }
+  if (lower.includes("time") || lower.includes("samay")) {
+    return `Abhi ka time hai: ${new Date().toLocaleTimeString()}`;
+  }
+  if (lower.includes("date") || lower.includes("tarikh")) {
+    return `Aaj ki date hai: ${new Date().toLocaleDateString()}`;
+  }
+  if (lower.includes("help") || lower.includes("madad")) {
+    return "Main sawalon ke jawab, notes/ideas, aur modular bridge updates ke saath kaam kar sakta hoon. Apna sawal likhiye.";
+  }
+  if (lower.endsWith("?")) {
+    return `Aapne pucha: "${clean}" — Abhi AIza key active nahi hai, isliye offline/bridge engine se jawab de raha hoon. Agar aap iske liye koi custom logic ya API endpoint jorna chahte hain toh bridge.js ke zariye easily add ho jayega.`;
+  }
+
+  return `Note mil gaya: "${clean}". (Mode: Bridge Local Fallback — bina index.html badle features.json aur bridge.js se aur smart features jode ja sakte hain.)`;
+}
+
 async function initBridge() {
   try {
     const res = await fetch(CONFIG.manifestUrl);
     if (!res.ok) return;
     const manifest = await res.json();
 
-    // Load active feature scripts without touching HTML
+    if (manifest.customEndpoint) {
+      CONFIG.customEndpoint = manifest.customEndpoint;
+    }
+
     if (Array.isArray(manifest.plugins)) {
       manifest.plugins.forEach(plugin => {
         if (plugin.enabled && plugin.script) {
@@ -38,11 +70,10 @@ async function initBridge() {
       });
     }
   } catch (err) {
-    console.warn("Bridge: Manifest file not loaded yet or running on file:// protocol.", err);
+    console.warn("Bridge: Manifest load nahi hua (agar file:// par khola hai toh local server/host use karein).", err);
   }
 }
 
-// 2. Chat Message Appender
 function appendMessage(sender, text, cls) {
   const chat = document.getElementById("chat-box");
   const div = document.createElement("div");
@@ -52,11 +83,50 @@ function appendMessage(sender, text, cls) {
   chat.scrollTop = chat.scrollHeight;
 }
 
-// 3. Gemini API Caller (gemini-3.5-flash-lite updated)
+async function getAssistantReply(prompt) {
+  // 1. Agar custom endpoint set hai toh pehle wahan bhejein
+  if (CONFIG.customEndpoint) {
+    const res = await fetch(CONFIG.customEndpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${CONFIG.apiKey}`
+      },
+      body: JSON.stringify({ prompt, model: CONFIG.model })
+    });
+    const data = await res.json();
+    if (data.reply || data.text) return data.reply || data.text;
+  }
+
+  // 2. Agar standard AIza key hai toh Gemini API call karein
+  if (CONFIG.apiKey && CONFIG.apiKey.startsWith("AIza")) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.model}:generateContent?key=${encodeURIComponent(CONFIG.apiKey)}`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }]
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error?.message || "API request fail ho gayi.");
+    }
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || "Koi response nahi mila.";
+  }
+
+  // 3. Warna AQ key / non-AIza key ke saath local smart engine chalayein
+  return localAssistantEngine(prompt);
+}
+
 async function sendQuery() {
   const input = document.getElementById("user-input");
-  const prompt = input.value.trim();
+  let prompt = input.value.trim();
   if (!prompt) return;
+
+  if (typeof window.DostoBridge.hooks.beforeSend === "function") {
+    prompt = window.DostoBridge.hooks.beforeSend(prompt) || prompt;
+  }
 
   appendMessage("You", prompt, "user-msg");
   input.value = "";
@@ -70,28 +140,15 @@ async function sendQuery() {
   chat.scrollTop = chat.scrollHeight;
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.model}:generateContent?key=${encodeURIComponent(CONFIG.apiKey)}`;
-    
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }]
-      })
-    });
-
-    const data = await response.json();
+    const reply = await getAssistantReply(prompt);
     const loaderElem = document.getElementById("loading-bubble");
     if (loaderElem) loaderElem.remove();
 
-    if (!response.ok) {
-      appendMessage("Error", data.error?.message || "Request fail ho gayi.", "error-msg");
-      return;
-    }
-
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "Koi response nahi mila.";
     appendMessage("Assistant", reply, "bot-msg");
 
+    if (typeof window.DostoBridge.hooks.onReply === "function") {
+      window.DostoBridge.hooks.onReply(reply);
+    }
   } catch (err) {
     const loaderElem = document.getElementById("loading-bubble");
     if (loaderElem) loaderElem.remove();
@@ -99,7 +156,6 @@ async function sendQuery() {
   }
 }
 
-// Global UI Hook Trigger on Load
 window.addEventListener("DOMContentLoaded", () => {
   initBridge();
 });
